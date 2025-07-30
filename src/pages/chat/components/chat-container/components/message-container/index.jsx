@@ -253,12 +253,11 @@ const renderChannelMessages=(message)=>{
               <AvatarFallback 
               className={`uppercase h-8 w-8 text-lg flex items-center justify-center rounded-full 
               ${getColor(message.sender.color)}`}>
-                 
                 {message.sender.firstName?
                 message.sender.firstName.split("").shift():
-                message.sender.email.split("").shift()
+                message.sender.email?.split("").shift()
                 }
-                  
+                
               </AvatarFallback>
             </Avatar>
             <span className="text-sm text-white/60">

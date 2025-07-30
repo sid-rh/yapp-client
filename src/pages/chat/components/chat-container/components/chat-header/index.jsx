@@ -3,6 +3,7 @@ import { getColor } from "@/lib/utils";
 import { useAppStore } from "@/store";
 import { HOST } from "@/utils/constants";
 import {RiCloseFill} from "react-icons/ri";
+import VideoCallButton from "@/components/video-call/VideoCallButton";
 
 const ChatHeader = () => {
 
@@ -50,6 +51,11 @@ const ChatHeader = () => {
               </div>
             </div>
             <div className="flex items-center justify-center gap-5">
+                {selectedChatType === "contact" && (
+                  <VideoCallButton 
+                    recipientId={selectedChatData._id}
+                  />
+                )}
                 <button className="text-neutral-500 focus:border-none focus:outline-none 
                 focus:text-white duration-300 transition-all"
                 onClick={closeChat}

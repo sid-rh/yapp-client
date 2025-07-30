@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import ContactsContainer from "./components/contacts-container";
 import EmptyChatContainer from "./components/empty-chat-container";
 import ChatContainer from "./components/chat-container";
+import IncomingCallModal from "@/components/video-call/IncomingCallModal";
 
 const Chat = () => {
   const {
@@ -51,6 +52,9 @@ const Chat = () => {
       <ChatContainer/>
     )
       }
+      
+      {/* Video Call Modals */}
+      <IncomingCallModal />
       
     </div>
   )
