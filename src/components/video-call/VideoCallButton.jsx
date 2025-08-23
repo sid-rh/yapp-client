@@ -14,10 +14,11 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
     isInCall,
     callStatus,
     setCallStatus,
-    setCurrentCall
+    setCurrentCall,
+    setLocalStream
   } = useAppStore();
 
-  const handleVideoCall = () => {
+  const handleVideoCall = async () => {
     // Validate that we have a socket connection
     if (!socket) {
       toast.error("Connection error. Please try again.");
@@ -42,32 +43,55 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
       return;
     }
 
-    // Generate a unique call ID
-    const callId = `call_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    try {
+      // Get user media first
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: true
+      });
 
-    // Set calling state
-    setCallStatus(CALL_STATUS.CALLING);
-    setCurrentCall({
-      callId,
-      remoteUserId: recipientId,
-      remoteUserInfo: selectedChatData,
-      isInitiator: true
-    });
+      // Store the local stream
+      const { setLocalStream } = useAppStore.getState();
+      setLocalStream(stream);
 
-    // Emit the video call initiation event
-    socket.emit(VIDEO_CALL_EVENTS.INITIATE_VIDEO_CALL, {
-      callId,
-      recipientId,
-      callerInfo: {
-        id: userInfo.id,
-        firstName: userInfo.firstName,
-        lastName: userInfo.lastName,
-        email: userInfo.email,
-        image: userInfo.image
+      // Generate a unique call ID
+      const callId = `call_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+
+      // Set calling state
+      setCallStatus(CALL_STATUS.CALLING);
+      setCurrentCall({
+        callId,
+        remoteUserId: recipientId,
+        remoteUserInfo: selectedChatData,
+        isInitiator: true
+      });
+
+      // Emit the video call initiation event
+      socket.emit(VIDEO_CALL_EVENTS.INITIATE_VIDEO_CALL, {
+        callId,
+        recipientId,
+        callerInfo: {
+          id: userInfo.id,
+          firstName: userInfo.firstName,
+          lastName: userInfo.lastName,
+          email: userInfo.email,
+          image: userInfo.image
+        }
+      });
+
+      toast.success("Calling...");
+    } catch (error) {
+      console.error("Failed to get user media:", error);
+      
+      // Handle permission denied or device not found
+      if (error.name === 'NotAllowedError') {
+        toast.error("Camera and microphone access is required for video calls. Please allow access and try again.");
+      } else if (error.name === 'NotFoundError') {
+        toast.error("No camera or microphone found. Please check your devices and try again.");
+      } else {
+        toast.error("Failed to access camera and microphone. Please try again.");
       }
-    });
-
-    toast.success("Calling...");
+    }
   };
 
   // Determine if button should be disabled

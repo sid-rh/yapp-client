@@ -1,6 +1,8 @@
 import ChatHeader from "./components/chat-header"
 import MessageBar from "./components/message-bar"
 import MessageContainer from "./components/message-container"
+import IncomingCallModal from "@/components/video-call/IncomingCallModal"
+import VideoCallModal from "@/components/video-call/VideoCallModal"
 
 
 const ChatContainer = () => {
@@ -9,6 +11,10 @@ const ChatContainer = () => {
         <ChatHeader/>
         <MessageContainer/>
         <MessageBar/>
+        
+        {/* Video Call Modals - positioned with high z-index to overlay everything */}
+        <IncomingCallModal />
+        <VideoCallModal />
     </div>
   )
 }

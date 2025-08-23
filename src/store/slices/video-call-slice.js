@@ -47,6 +47,7 @@ export const createVideoCallSlice = (set, get) => ({
     
     toggleVideo: () => {
         const { localStream, isVideoMuted } = get();
+        console.log({l:localStream, v:isVideoMuted});
         if (localStream) {
             const videoTrack = localStream.getVideoTracks()[0];
             if (videoTrack) {
