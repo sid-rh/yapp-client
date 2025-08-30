@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import  { useCallback, useEffect, useState, useRef } from "react";
 import { Phone, PhoneOff } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
@@ -7,13 +7,32 @@ import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useAppStore } from "@/store";
 import { useSocket } from "@/context/SocketContext";
 import { VIDEO_CALL_EVENTS, CALL_TIMEOUTS } from "@/utils/video-call-constants";
+import { createVideoCallErrorHandler } from "@/utils/video-call-error-handler";
+import { toast } from "sonner";
 
 const IncomingCallModal = () => {
   const socket = useSocket();
+  const errorHandlerRef = useRef(null);
   const { incomingCall, setIncomingCall, setCallStatus } = useAppStore();
   const [timeLeft, setTimeLeft] = useState(
     CALL_TIMEOUTS.INCOMING_CALL_TIMEOUT / 1000
   );
+
+  // Initialize error handler
+  useEffect(() => {
+    if (socket && incomingCall) {
+      errorHandlerRef.current = createVideoCallErrorHandler(
+        useAppStore,
+        socket
+      );
+    }
+
+    return () => {
+      if (errorHandlerRef.current) {
+        errorHandlerRef.current.cleanup();
+      }
+    };
+  }, [socket, incomingCall]);
 
   const handleDecline = useCallback(() => {
     if (!socket || !incomingCall) return;
@@ -27,6 +46,9 @@ const IncomingCallModal = () => {
     // Clear incoming call
     setIncomingCall(null);
     setCallStatus("idle");
+
+    // Show user-friendly feedback
+    toast.info("Call declined", { duration: 2000 });
   }, [socket, incomingCall, setIncomingCall, setCallStatus]);
 
   // Auto-decline timer
@@ -39,6 +61,11 @@ const IncomingCallModal = () => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           // Auto-decline when timer reaches 0
+          if (errorHandlerRef.current) {
+            errorHandlerRef.current.handleCallTimeout("incoming");
+          } else {
+            toast.info("Incoming call timed out");
+          }
           handleDecline();
           return 0;
         }
@@ -52,12 +79,29 @@ const IncomingCallModal = () => {
   const handleAccept = async () => {
     if (!socket || !incomingCall) return;
 
+    // Check browser compatibility first
+    if (
+      errorHandlerRef.current &&
+      !errorHandlerRef.current.checkBrowserCompatibility()
+    ) {
+      handleDecline();
+      return;
+    }
+
     try {
+      // Show loading state
+      toast.loading("Accessing camera and microphone...", {
+        id: "accept-media-access",
+      });
+
       // Get user media first
       const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
-        audio: true
+        audio: true,
       });
+
+      // Dismiss loading toast
+      toast.dismiss("accept-media-access");
 
       // Store the local stream
       const { setLocalStream } = useAppStore.getState();
@@ -72,20 +116,55 @@ const IncomingCallModal = () => {
       // Update call status
       setCallStatus("active");
 
+      // Set up current call state for receiver (not as initiator)
+      const { setCurrentCall } = useAppStore.getState();
+      setCurrentCall({
+        callId: incomingCall.callId,
+        remoteUserId: incomingCall.callerInfo.id,
+        remoteUserInfo: {
+          id: incomingCall.callerInfo.id,
+          firstName:
+            incomingCall.callerInfo.name.split(" ")[0] ||
+            incomingCall.callerInfo.name,
+          lastName: incomingCall.callerInfo.name.split(" ")[1] || "",
+          image: incomingCall.callerInfo.image,
+        },
+        isInitiator: false, // Receiver is not the initiator
+      });
+
       // Clear incoming call
       setIncomingCall(null);
+
+      toast.success("Call accepted!", { duration: 2000 });
     } catch (error) {
+      // Dismiss loading toast
+      toast.dismiss("accept-media-access");
+
       console.error("Failed to get user media:", error);
-      
-      // Handle permission denied or device not found
-      if (error.name === 'NotAllowedError') {
-        alert("Camera and microphone access is required for video calls. Please allow access and try again.");
-      } else if (error.name === 'NotFoundError') {
-        alert("No camera or microphone found. Please check your devices and try again.");
+
+      // Use error handler for comprehensive error handling
+      if (errorHandlerRef.current) {
+        errorHandlerRef.current.handleMediaError(error);
       } else {
-        alert("Failed to access camera and microphone. Please try again.");
+        // Fallback error handling
+        if (error.name === "NotAllowedError") {
+          toast.error(
+            "Camera and microphone access is required for video calls. Please allow access and try again.",
+            { duration: 6000 }
+          );
+        } else if (error.name === "NotFoundError") {
+          toast.error(
+            "No camera or microphone found. Please check your devices and try again.",
+            { duration: 5000 }
+          );
+        } else {
+          toast.error(
+            "Failed to access camera and microphone. Please try again.",
+            { duration: 4000 }
+          );
+        }
       }
-      
+
       // Decline the call if media access fails
       handleDecline();
     }

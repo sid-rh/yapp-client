@@ -1,3 +1,4 @@
+import React from "react";
 import { apiClient } from "@/lib/api-client";
 import { useAppStore } from "@/store";
 import { GET_ALL_MESSAGES_ROUTE, GET_CHANNEL_MESSAGES, HOST } from "@/utils/constants";
@@ -8,6 +9,7 @@ import { IoMdArrowRoundDown } from "react-icons/io";
 import { IoCloseSharp } from "react-icons/io5";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { getColor } from "@/lib/utils";
+import CallMessage from "@/components/video-call/CallMessage";
 
 const MessageContainer = () => {
 
@@ -144,6 +146,15 @@ const MessageContainer = () => {
           </div>
       )}
 
+      {message.messageType==="call"&&(
+        <div className="inline-block my-1">
+          <CallMessage 
+            message={message} 
+            isOwnMessage={message.sender!==selectedChatData._id}
+          />
+        </div>
+      )}
+
       {
         message.messageType==="file"&&(
           <div 
@@ -203,6 +214,15 @@ const renderChannelMessages=(message)=>{
           }>
             {message.content}
           </div>
+      )}
+      
+      {message.messageType==="call"&&(
+        <div className="inline-block my-1 ml-9">
+          <CallMessage 
+            message={message} 
+            isOwnMessage={message.sender._id===userInfo.id}
+          />
+        </div>
       )}
       {
         message.messageType==="file"&&(

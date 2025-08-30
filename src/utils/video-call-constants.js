@@ -64,5 +64,20 @@ export const VIDEO_CALL_ERRORS = {
     USER_OFFLINE: 'User is currently offline',
     USER_BUSY: 'User is already in a call',
     NETWORK_ERROR: 'Network connection error',
-    BROWSER_NOT_SUPPORTED: 'Your browser does not support video calls'
+    BROWSER_NOT_SUPPORTED: 'Your browser does not support video calls',
+    MEDIA_DEVICE_BUSY: 'Camera or microphone is already in use',
+    OVERCONSTRAINED: 'Camera or microphone settings not supported',
+    SECURITY_ERROR: 'Media access blocked due to security restrictions',
+    WEBRTC_FAILED: 'WebRTC connection failed',
+    ICE_CONNECTION_FAILED: 'Network connection failed',
+    CALL_TIMEOUT: 'Call connection timed out'
+};
+
+// Connection States
+export const CONNECTION_STATES = {
+    DISCONNECTED: 'disconnected',
+    CONNECTING: 'connecting',
+    CONNECTED: 'connected',
+    FAILED: 'failed',
+    RECONNECTING: 'reconnecting'
 };

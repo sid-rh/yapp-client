@@ -3,6 +3,7 @@ import { HOST } from "@/utils/constants";
 import { VIDEO_CALL_EVENTS } from "@/utils/video-call-constants";
 import { createContext, useEffect, useRef, useContext } from "react";
 import { io } from "socket.io-client";
+import { toast } from "sonner";
 
 const SocketContext = createContext(null);
 
@@ -12,6 +13,7 @@ export const useSocket = () => {
 
 export const SocketProvider = ({ children }) => {
   const socket = useRef();
+  const errorHandlerRef = useRef(null);
   const { userInfo } = useAppStore();
 
   useEffect(() => {
@@ -22,7 +24,35 @@ export const SocketProvider = ({ children }) => {
       });
 
       socket.current.on("connect", () => {
-        console.log("Connected to socket server");
+        // Initialize error handler - temporarily disabled for debugging
+        // errorHandlerRef.current = createVideoCallErrorHandler(useAppStore, socket.current);
+
+        // Handle socket reconnection during video calls - temporarily disabled
+        // if (errorHandlerRef.current) {
+        //   errorHandlerRef.current.handleSocketReconnection();
+        // }
+      });
+
+      socket.current.on("disconnect", (reason) => {
+        // Handle socket disconnection during video calls
+        const { isInCall, currentCall, endCall } = useAppStore.getState();
+
+        if (isInCall && currentCall) {
+
+          // Temporarily disable error handler - use fallback cleanup
+          setTimeout(() => {
+            // Give some time for potential reconnection
+            const { isInCall: stillInCall } = useAppStore.getState();
+            if (stillInCall && reason !== "io client disconnect") {
+              endCall();
+              toast.error("Connection lost. Call ended.", { duration: 4000 });
+            }
+          }, 5000); // 5 second grace period for reconnection
+        }
+      });
+
+      socket.current.on("connect_error", (error) => {
+        toast.error("Connection error. Please check your internet connection.");
       });
 
       const handleRecieveMessage = (message) => {
@@ -79,58 +109,100 @@ export const SocketProvider = ({ children }) => {
         const { setCallStatus, setCurrentCall } = useAppStore.getState();
         setCallStatus("idle");
         setCurrentCall(null);
+
+        // Temporarily disable error handler
+        toast.info("Call declined", { duration: 3000 });
       };
 
       const handleCallEnded = (data) => {
-        console.log("📞 CLIENT: Call ended event received:", data);
         const { endCall, setIncomingCall, incomingCall } =
           useAppStore.getState();
-        console.log("📞 CLIENT: Current incoming call state:", incomingCall);
 
         // Clear any incoming call state
-        console.log("📞 CLIENT: Calling setIncomingCall(null)");
         setIncomingCall(null);
 
         // Clean up all call state
-        console.log("📞 CLIENT: Calling endCall()");
         endCall();
+
+        // Temporarily disable error handler
+        toast.info("Call ended", { duration: 2000 });
 
         // Check state after clearing
         const { incomingCall: newIncomingCall } = useAppStore.getState();
-        console.log(
-          "📞 CLIENT: Incoming call state after clearing:",
-          newIncomingCall
-        );
-        console.log("📞 CLIENT: Call state cleared");
       };
 
-      const handleCallAccepted = (data) => {
-        const { setCallStatus, setCurrentCall, setIncomingCall } =
+      const handleCallAccepted = async (data) => {
+        const { setCallStatus, setCurrentCall, setIncomingCall, currentCall } =
           useAppStore.getState();
         setCallStatus("active");
-        console.log("Call accepted data:", data);
 
         // Clear any incoming call state
         setIncomingCall(null);
 
         // Handle both recipientInfo and callerInfo cases for backward compatibility
         const userInfo = data.recipientInfo || data.callerInfo;
+        const hasRecipientInfo = !!data.recipientInfo;
+        const hasCallerInfo = !!data.callerInfo;
+
+
 
         if (!userInfo) {
-          console.error("No user info found in call-accepted event:", data);
+          toast.error("Call connection error. Please try again.");
           return;
         }
 
-        setCurrentCall({
-          callId: data.callId,
-          remoteUserId: userInfo.id,
-          remoteUserInfo: {
-            id: userInfo.id,
-            name: userInfo.name || userInfo.firstName || userInfo.email,
-            image: userInfo.image,
-          },
-          isInitiator: true,
-        });
+        // Determine role based on the data received:
+        // - If we receive recipientInfo, we are the CALLER (initiator)
+        // - If we receive callerInfo, we are the RECEIVER (not initiator)
+        const shouldBeInitiator = hasRecipientInfo;
+
+        // Only update currentCall if we don't already have it set (for the caller)
+        // The receiver already set their currentCall in IncomingCallModal
+        if (!currentCall) {
+          setCurrentCall({
+            callId: data.callId,
+            remoteUserId: userInfo.id,
+            remoteUserInfo: {
+              id: userInfo.id,
+              name: userInfo.name || userInfo.firstName || userInfo.email,
+              image: userInfo.image,
+            },
+            isInitiator: shouldBeInitiator,
+          });
+        } else { /* empty */ }
+
+        // Temporarily disable error handler
+        toast.success("Call connected!", { duration: 2000 });
+
+        // Get the final call state
+        const { peerConnection, currentCall: finalCurrentCall } =
+          useAppStore.getState();
+
+        // Now that call is accepted, create WebRTC offer ONLY if we're the initiator (caller)
+        if (
+          peerConnection &&
+          data.callId &&
+          finalCurrentCall &&
+          finalCurrentCall.isInitiator
+        ) {
+          try {
+            const offer = await peerConnection.createOffer();
+            await peerConnection.setLocalDescription(offer);
+
+            socket.current.emit(VIDEO_CALL_EVENTS.WEBRTC_OFFER, {
+              callId: data.callId,
+              offer: offer,
+            });
+          } catch (error) {
+            toast.error(
+              "Failed to establish video connection. Please try again."
+            );
+          }
+        } else if (peerConnection && data.callId) {
+          // Waiting for WebRTC offer from initiator
+        } else {
+          // Not creating offer
+        }
       };
 
       const handleWebRTCOffer = async (data) => {
@@ -154,9 +226,20 @@ export const SocketProvider = ({ children }) => {
 
             setCallStatus("active");
           } catch (error) {
-            console.error("Error handling WebRTC offer:", error);
-            const { endCall } = useAppStore.getState();
-            endCall();
+
+            // Use error handler for comprehensive error handling
+            if (errorHandlerRef.current) {
+              errorHandlerRef.current.handleWebRTCError(
+                error,
+                "offer handling"
+              );
+            } else {
+              const { endCall } = useAppStore.getState();
+              endCall();
+              toast.error(
+                "Failed to establish video connection. Please try again."
+              );
+            }
           }
         }
       };
@@ -170,9 +253,20 @@ export const SocketProvider = ({ children }) => {
               new RTCSessionDescription(data.answer)
             );
           } catch (error) {
-            console.error("Error handling WebRTC answer:", error);
-            const { endCall } = useAppStore.getState();
-            endCall();
+
+            // Use error handler for comprehensive error handling
+            if (errorHandlerRef.current) {
+              errorHandlerRef.current.handleWebRTCError(
+                error,
+                "answer handling"
+              );
+            } else {
+              const { endCall } = useAppStore.getState();
+              endCall();
+              toast.error(
+                "Failed to establish video connection. Please try again."
+              );
+            }
           }
         }
       };
@@ -182,11 +276,21 @@ export const SocketProvider = ({ children }) => {
 
         if (peerConnection && data.candidate) {
           try {
-            await peerConnection.addIceCandidate(
-              new RTCIceCandidate(data.candidate)
-            );
+            // Check if remote description is set before adding ICE candidate
+            if (peerConnection.remoteDescription) {
+              await peerConnection.addIceCandidate(
+                new RTCIceCandidate(data.candidate)
+              );
+            } else {
+              // Remote description not set yet, queuing ICE candidate
+              // You could queue the candidate here if needed
+            }
           } catch (error) {
-            console.error("Error handling ICE candidate:", error);
+
+            // Use error handler for ICE candidate errors
+            if (errorHandlerRef.current) {
+              errorHandlerRef.current.handleWebRTCError(error, "ICE candidate");
+            }
           }
         }
       };
@@ -207,7 +311,95 @@ export const SocketProvider = ({ children }) => {
         handleWebRTCIceCandidate
       );
 
+      // Handle server-side call errors
+      const handleCallError = (data) => {
+
+        if (errorHandlerRef.current) {
+          // Map server error codes to user-friendly messages
+          let errorMessage =
+            data.message || "An error occurred during the call";
+
+          switch (data.code) {
+            case "USER_OFFLINE":
+              errorMessage =
+                "The user is currently offline. Please try again later.";
+              break;
+            case "USER_BUSY":
+              errorMessage =
+                "The user is currently in another call. Please try again later.";
+              break;
+            case "USER_NOT_FOUND":
+              errorMessage = "User not found. Please check and try again.";
+              break;
+            case "CALL_NOT_FOUND":
+              errorMessage = "Call session expired. Please try again.";
+              break;
+            case "INTERNAL_ERROR":
+              errorMessage = "Server error occurred. Please try again.";
+              break;
+          }
+
+          toast.error(errorMessage, { duration: 5000 });
+          // Temporarily disable cleanup to debug
+          // errorHandlerRef.current.cleanupCall();
+        }
+      };
+
+      const handleCallTimeout = (data) => {
+
+        // Temporarily disable error handler
+        toast.error("No response from the other party. Call ended.", {
+          duration: 4000,
+        });
+        const { endCall } = useAppStore.getState();
+        endCall();
+      };
+
+      const handleWebRTCError = (data) => {
+
+        // Temporarily disable error handler
+        toast.error(data.message || "WebRTC connection error occurred", {
+          duration: 4000,
+        });
+      };
+
+      // Handle call status response after reconnection
+      const handleCallStatusResponse = (data) => {
+
+        const { currentCall, endCall } = useAppStore.getState();
+
+        if (data.status === "not_found" || data.status === "invalid") {
+          // Call no longer exists on server, clean up local state
+          if (currentCall) {
+            endCall();
+            toast.info("Call session has expired", { duration: 3000 });
+          }
+        } else if (data.status === "active" && !data.otherParticipantOnline) {
+          // Other participant is offline, end the call
+          if (currentCall) {
+            endCall();
+            toast.error("The other participant has disconnected", {
+              duration: 4000,
+            });
+          }
+        } else if (data.status === "active" && data.otherParticipantOnline) {
+          // Call is still active and other participant is online
+          toast.success("Call connection restored!", { duration: 2000 });
+        }
+      };
+
+      // Add server error event listeners
+      socket.current.on("call-error", handleCallError);
+      socket.current.on("call-timeout", handleCallTimeout);
+      socket.current.on("webrtc-error", handleWebRTCError);
+      socket.current.on("call-status-response", handleCallStatusResponse);
+
       return () => {
+        // Cleanup error handler - temporarily disabled
+        // if (errorHandlerRef.current) {
+        //   errorHandlerRef.current.cleanup();
+        // }
+
         // Remove all event listeners before disconnecting
         socket.current.off("recieveMessage", handleRecieveMessage);
         socket.current.off(
@@ -227,6 +419,10 @@ export const SocketProvider = ({ children }) => {
           VIDEO_CALL_EVENTS.WEBRTC_ICE_CANDIDATE,
           handleWebRTCIceCandidate
         );
+        socket.current.off("call-error", handleCallError);
+        socket.current.off("call-timeout", handleCallTimeout);
+        socket.current.off("webrtc-error", handleWebRTCError);
+        socket.current.off("call-status-response", handleCallStatusResponse);
 
         socket.current.disconnect();
       };

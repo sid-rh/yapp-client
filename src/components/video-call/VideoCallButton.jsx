@@ -1,12 +1,19 @@
+import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAppStore } from "@/store";
 import { useSocket } from "@/context/SocketContext";
 import { VIDEO_CALL_EVENTS, CALL_STATUS } from "@/utils/video-call-constants";
 import { MdVideoCall } from "react-icons/md";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { createVideoCallErrorHandler } from "@/utils/video-call-error-handler";
+import { mediaStreamOptimizer } from "@/utils/media-stream-optimizer";
 
 const VideoCallButton = ({ recipientId, disabled = false }) => {
   const socket = useSocket();
+  const errorHandlerRef = useRef(null);
+  const [isInitiating, setIsInitiating] = useState(false);
+  
   const { 
     selectedChatData, 
     selectedChatType, 
@@ -18,7 +25,28 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
     setLocalStream
   } = useAppStore();
 
+  // Initialize error handler - temporarily disabled for debugging
+  // useEffect(() => {
+  //   if (socket) {
+  //     errorHandlerRef.current = createVideoCallErrorHandler(useAppStore, socket);
+  //   }
+    
+  //   return () => {
+  //     if (errorHandlerRef.current) {
+  //       errorHandlerRef.current.cleanup();
+  //     }
+  //   };
+  // }, [socket]);
+
   const handleVideoCall = async () => {
+    // Temporarily disable error handler for debugging
+    // const errorHandler = errorHandlerRef.current;
+    
+    // Check browser compatibility first
+    // if (errorHandler && !errorHandler.checkBrowserCompatibility()) {
+    //   return;
+    // }
+
     // Validate that we have a socket connection
     if (!socket) {
       toast.error("Connection error. Please try again.");
@@ -44,11 +72,19 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
     }
 
     try {
-      // Get user media first
+      setIsInitiating(true);
+      
+      // Show loading state with progress
+      toast.loading("Accessing camera and microphone...", { id: 'media-access' });
+
+      // Get basic media stream
       const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: true
       });
+
+      // Update loading message
+      toast.loading("Setting up call...", { id: 'media-access' });
 
       // Store the local stream
       const { setLocalStream } = useAppStore.getState();
@@ -79,18 +115,19 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
         }
       });
 
-      toast.success("Calling...");
-    } catch (error) {
-      console.error("Failed to get user media:", error);
+      // Dismiss loading toast
+      toast.dismiss('media-access');
+      toast.success("Calling...", { duration: 2000 });
       
-      // Handle permission denied or device not found
-      if (error.name === 'NotAllowedError') {
-        toast.error("Camera and microphone access is required for video calls. Please allow access and try again.");
-      } else if (error.name === 'NotFoundError') {
-        toast.error("No camera or microphone found. Please check your devices and try again.");
-      } else {
-        toast.error("Failed to access camera and microphone. Please try again.");
-      }
+    } catch (error) {
+      // Dismiss loading toast
+      toast.dismiss('media-access');
+      
+      // Fallback error handling - error handler disabled for debugging
+      console.error("Failed to get media:", error);
+      toast.error("Failed to access camera and microphone. Please try again.");
+    } finally {
+      setIsInitiating(false);
     }
   };
 
@@ -101,7 +138,8 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
     !selectedChatData || 
     selectedChatType !== "contact" ||
     isInCall ||
-    callStatus !== CALL_STATUS.IDLE;
+    callStatus !== CALL_STATUS.IDLE ||
+    isInitiating;
 
   return (
     <Button
@@ -109,10 +147,20 @@ const VideoCallButton = ({ recipientId, disabled = false }) => {
       size="icon"
       onClick={handleVideoCall}
       disabled={isDisabled}
-      className="text-neutral-500 hover:text-white hover:bg-[#ffffff22] focus:border-none focus:outline-none focus:text-white duration-300 transition-all"
-      title={isDisabled ? "Video call unavailable" : "Start video call"}
+      className={`text-neutral-500 hover:text-white hover:bg-[#ffffff22] focus:border-none focus:outline-none focus:text-white duration-300 transition-all ${
+        isInitiating ? 'animate-pulse' : ''
+      }`}
+      title={
+        isInitiating ? "Initializing call..." :
+        isDisabled ? "Video call unavailable" : 
+        "Start video call"
+      }
     >
-      <MdVideoCall className="text-2xl" />
+      {isInitiating ? (
+        <Loader2 className="text-2xl animate-spin" />
+      ) : (
+        <MdVideoCall className="text-2xl" />
+      )}
     </Button>
   );
 };

@@ -6,6 +6,7 @@ import ContactsContainer from "./components/contacts-container";
 import EmptyChatContainer from "./components/empty-chat-container";
 import ChatContainer from "./components/chat-container";
 import IncomingCallModal from "@/components/video-call/IncomingCallModal";
+import { useVideoCallCleanup } from "@/hooks/useVideoCallCleanup";
 
 const Chat = () => {
   const {
@@ -17,6 +18,9 @@ const Chat = () => {
     fileDownloadProgress,
   }=useAppStore();
   const navigate=useNavigate();
+  
+  // Initialize video call cleanup handlers
+  useVideoCallCleanup();
 
   useEffect(()=>{
     // console.log(userInfo);
