@@ -51,7 +51,7 @@ export const SocketProvider = ({ children }) => {
         }
       });
 
-      socket.current.on("connect_error", (error) => {
+      socket.current.on("connect_error", () => {
         toast.error("Connection error. Please check your internet connection.");
       });
 
@@ -114,8 +114,8 @@ export const SocketProvider = ({ children }) => {
         toast.info("Call declined", { duration: 3000 });
       };
 
-      const handleCallEnded = (data) => {
-        const { endCall, setIncomingCall, incomingCall } =
+      const handleCallEnded = () => {
+        const { endCall, setIncomingCall } =
           useAppStore.getState();
 
         // Clear any incoming call state
@@ -128,7 +128,6 @@ export const SocketProvider = ({ children }) => {
         toast.info("Call ended", { duration: 2000 });
 
         // Check state after clearing
-        const { incomingCall: newIncomingCall } = useAppStore.getState();
       };
 
       const handleCallAccepted = async (data) => {
@@ -142,9 +141,6 @@ export const SocketProvider = ({ children }) => {
         // Handle both recipientInfo and callerInfo cases for backward compatibility
         const userInfo = data.recipientInfo || data.callerInfo;
         const hasRecipientInfo = !!data.recipientInfo;
-        const hasCallerInfo = !!data.callerInfo;
-
-
 
         if (!userInfo) {
           toast.error("Call connection error. Please try again.");
@@ -345,7 +341,7 @@ export const SocketProvider = ({ children }) => {
         }
       };
 
-      const handleCallTimeout = (data) => {
+      const handleCallTimeout = () => {
 
         // Temporarily disable error handler
         toast.error("No response from the other party. Call ended.", {
